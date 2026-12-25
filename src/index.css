@@ -25,3 +25,23 @@ canvas {
   display: block;
   touch-action: pinch-zoom;
 }
+
+
+/* Legendes : clavier sur pointeur fin, tactile sur mobile */
+.touch-only { display: none !important; }
+@media (pointer: coarse), (hover: none) {
+  .keys-only { display: none !important; }
+  .touch-only { display: block !important; }
+  button { min-height: 44px; }
+}
+
+@media (max-height: 520px) {
+  .synth-title { font-size: 2.6rem; margin-bottom: 0.5rem; }
+}
+
+@media (max-height: 520px) {
+  .synth-panel { padding: 8px 12px; }
+  .synth-panel h1 { margin-bottom: 0.4rem; }
+  .synth-panel p { margin-bottom: 0.6rem; }
+  .synth-panel > div > div.mb-2 { margin-bottom: 0.2rem; }
+}

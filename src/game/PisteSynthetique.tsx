@@ -108,6 +108,9 @@ export default function PisteSynthetique() {
   const rngRef = useRef<() => number>(mulberry32(98765));
 
   const [gameState, setGameState] = useState<GameState>("ready");
+  const [coarse, setCoarse] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [muted, setMuted] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -131,6 +134,29 @@ export default function PisteSynthetique() {
     lastTime: 0, width: 0, height: 0, dpr: 1,
     shake: 0, flash: 0, beatPulse: 0, shieldFlash: 0, invuln: 0,
   });
+
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse), (hover: none)");
+    const apply = () => setCoarse(mq.matches);
+    apply();
+    mq.addEventListener?.("change", apply);
+    return () => mq.removeEventListener?.("change", apply);
+  }, []);
+
+  useEffect(() => {
+    const h = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", h);
+    return () => document.removeEventListener("fullscreenchange", h);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) rootRef.current?.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  }, []);
+
+  const enterFullscreenOnMobile = useCallback(() => {
+    if (coarse && !document.fullscreenElement) rootRef.current?.requestFullscreen?.().catch(() => {});
+  }, [coarse]);
 
   // Chargement des images UI
   useEffect(() => { const imgs: Record<string, HTMLImageElement> = {}; Object.entries(UI_IMAGES).forEach(([k, src]) => { const im = new Image(); im.src = src; imgs[k] = im; }); uiImagesRef.current = imgs; }, []);
@@ -166,12 +192,13 @@ export default function PisteSynthetique() {
   }, []);
 
   const startGame = useCallback(() => {
+    enterFullscreenOnMobile();
     synth.init(); resetGame();
     const s = stateRef.current;
     s.nextBeatAt = s.elapsed + BEAT_SEC * 5;
     s.state = "playing"; setGameState("playing");
     setOnboardStep(0);
-  }, [resetGame]);
+  }, [resetGame, enterFullscreenOnMobile]);
 
   const togglePause = useCallback(() => {
     const s = stateRef.current;
@@ -199,21 +226,18 @@ export default function PisteSynthetique() {
   }, []);
   useEffect(() => () => { if (repeatRef.current) window.clearInterval(repeatRef.current); }, []);
 
-  // Swipe tactile
-  const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
-  const onSwipeStart = (e: React.TouchEvent) => {
-    const t = e.changedTouches[0];
-    swipeRef.current = { x: t.clientX, y: t.clientY, t: Date.now() };
-  };
-  const onSwipeEnd = (e: React.TouchEvent) => {
-    const st = swipeRef.current; if (!st) return; swipeRef.current = null;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - st.x; const dy = t.clientY - st.y;
-    const dt = Date.now() - st.t;
-    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 36 && dt < 600) {
-      moveLaneRelative(dx > 0 ? 1 : -1);
-    }
-  };
+  // Zones tactiles intégrées à l'image : moitié gauche / moitié droite.
+  const onZoneDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (stateRef.current.state !== "playing") return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    startRepeat(e.clientX < window.innerWidth / 2 ? -1 : 1);
+  }, [startRepeat]);
+  const onZoneEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    stopRepeat();
+  }, [stopRepeat]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -817,20 +841,26 @@ export default function PisteSynthetique() {
   const uiImages = uiImagesRef.current;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-black select-none">
+    <div ref={rootRef} className="relative w-screen h-screen overflow-hidden bg-black select-none">
       <canvas ref={canvasRef} className="absolute inset-0" />
 
       <div className="pointer-events-none absolute inset-0 z-10" style={{ background: "repeating-linear-gradient(to bottom, rgba(0,0,0,0.18) 0px, rgba(0,0,0,0.18) 1px, transparent 2px, transparent 3px)", mixBlendMode: "multiply", opacity: 0.5 }} />
       <div className="pointer-events-none absolute inset-0 z-10" style={{ background: "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%)" }} />
 
-      {/* Top buttons */}
-      <button onClick={() => { setMuted((m) => { const nm = !m; synth.init(); synth.setMuted(nm); return nm; }); }} className="absolute top-3 right-3 z-30 w-10 h-10 rounded-full border border-cyan-400/50 bg-black/40 backdrop-blur text-cyan-200 text-lg flex items-center justify-center hover:bg-cyan-400/20" aria-label="Couper le son">{muted ? "🔇" : "🔊"}</button>
-      <button onClick={() => setHelpOpen(true)} className="absolute top-3 right-16 z-30 w-10 h-10 rounded-full border border-fuchsia-400/50 bg-black/40 backdrop-blur text-fuchsia-100 text-lg font-bold flex items-center justify-center hover:bg-fuchsia-400/20" aria-label="Afficher les règles">?</button>
+      {/* Boutons du haut, 44 px minimum */}
+      <div className="absolute top-3 right-3 z-40 flex items-center gap-2">
+        {(gameState === "playing" || gameState === "paused") && (
+          <button onClick={togglePause} className="w-11 h-11 rounded-full border border-white/40 bg-black/45 backdrop-blur text-white/90 text-lg flex items-center justify-center hover:bg-white/15" aria-label={gameState === "paused" ? "Reprendre la partie" : "Mettre en pause"}>{gameState === "paused" ? "▶" : "⏸"}</button>
+        )}
+        <button onClick={toggleFullscreen} className="w-11 h-11 rounded-full border border-cyan-400/50 bg-black/45 backdrop-blur text-cyan-200 text-lg flex items-center justify-center hover:bg-cyan-400/20" aria-label={isFullscreen ? "Quitter le plein écran" : "Passer en plein écran"}>{isFullscreen ? "⤡" : "⛶"}</button>
+        <button onClick={() => { setMuted((m) => { const nm = !m; synth.init(); synth.setMuted(nm); return nm; }); }} className="w-11 h-11 rounded-full border border-cyan-400/50 bg-black/45 backdrop-blur text-cyan-200 text-lg flex items-center justify-center hover:bg-cyan-400/20" aria-label={muted ? "Activer le son" : "Couper le son"}>{muted ? "🔇" : "🔊"}</button>
+        <button onClick={() => setHelpOpen(true)} className="w-11 h-11 rounded-full border border-fuchsia-400/50 bg-black/45 backdrop-blur text-fuchsia-100 text-lg font-bold flex items-center justify-center hover:bg-fuchsia-400/20" aria-label="Afficher les règles">?</button>
+      </div>
 
       {/* HUD */}
       {gameState === "playing" && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col font-mono">
-          <div className="flex justify-between items-start p-3 sm:p-5">
+          <div className="flex justify-between items-start p-3 sm:p-5 pt-16">
             <div>
               <div className="text-[10px] sm:text-xs tracking-[0.3em] text-cyan-300/80">SCORE</div>
               <div className="text-2xl sm:text-4xl font-bold text-white tabular-nums" style={{ textShadow: "0 0 12px #22f2ff" }}>{hud.score.toString().padStart(6, "0")}</div>
@@ -849,7 +879,7 @@ export default function PisteSynthetique() {
           </div>
 
           <div className="flex flex-col items-center gap-0.5">
-            <PowerBar label={hud.sync >= 100 ? "SURCHARGE PRÊTE [ESPACE]" : "SYNCHRO"} value={hud.sync / 100} color={hud.sync >= 100 ? COLORS.yellow : COLORS.cyan} />
+            <PowerBar label={hud.sync >= 100 ? (coarse ? "SURCHARGE PRÊTE" : "SURCHARGE PRÊTE [ESPACE]") : "SYNCHRO"} value={hud.sync / 100} color={hud.sync >= 100 ? COLORS.yellow : COLORS.cyan} />
             {hud.surge > 0 && <PowerBar label="SURCHARGE" value={hud.surge / SURGE_DUR} color={COLORS.yellow} />}
             {hud.boost > 0 && <PowerBar label="TURBO" value={hud.boost / BOOST_DUR} color={COLORS.boost} />}
             {hud.slow > 0 && <PowerBar label="RALENTI" value={hud.slow / SLOW_DUR} color={COLORS.slow} />}
@@ -857,31 +887,30 @@ export default function PisteSynthetique() {
 
           <div className="flex-1" />
 
-          {/* Contrôles tactiles : swipe + 2 boutons relatifs + surcharge */}
-          <div className="flex items-center justify-between gap-3 px-3 sm:px-6 pb-4 sm:pb-6 pointer-events-auto">
-            <HoldBtn label="◀" onDown={() => startRepeat(-1)} onUp={stopRepeat} tone="cyan" />
-            <div className="text-[10px] tracking-widest text-white/40 text-center leading-tight">
-              <div className="text-white/60">⟸ balayage ⟹</div>
-              <div>pour bouger</div>
-            </div>
-            <button
-              onClick={() => { const s = stateRef.current; if (s.state === "playing" && s.sync >= 100) { s.sync = 0; s.surge = SURGE_DUR; s.flash = 0.25; synth.surge(); } }}
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border-2 border-yellow-400/70 bg-yellow-500/10 text-yellow-200 text-2xl active:bg-yellow-400/30 backdrop-blur flex items-center justify-center"
-              aria-label="Surcharge"
-            >
-              ⚡
-            </button>
-            <HoldBtn label="▶" onDown={() => startRepeat(1)} onUp={stopRepeat} tone="cyan" />
+          {/* Surcharge : pastille flottante intégrée à l'image */}
+          <button
+            onClick={() => { const s = stateRef.current; if (s.state === "playing" && s.sync >= 100) { s.sync = 0; s.surge = SURGE_DUR; s.flash = 0.25; synth.surge(); } }}
+            className={`pointer-events-auto absolute bottom-5 right-5 z-30 w-14 h-14 rounded-full border-2 backdrop-blur flex items-center justify-center text-2xl transition-opacity active:scale-95 ${hud.sync >= 100 ? "border-yellow-300 bg-yellow-500/35 text-yellow-100 opacity-100 shadow-[0_0_22px_rgba(255,228,58,0.55)]" : "border-yellow-400/30 bg-black/30 text-yellow-200/35 opacity-60"}`}
+            aria-label="Activer la surcharge"
+          >
+            ⚡
+          </button>
+          <div className="pointer-events-none absolute inset-x-0 bottom-24 z-[16] flex justify-between px-5 text-3xl font-black text-cyan-200/20 select-none" aria-hidden="true">
+            <span>◀</span>
+            <span>▶</span>
           </div>
         </div>
       )}
 
-      {/* Couche swipe plein écran (sous le HUD, capture les gestes) */}
+      {/* Zones tactiles plein écran, sous le HUD : moitié gauche / moitié droite */}
       {gameState === "playing" && (
         <div
           className="absolute inset-0 z-[15] touch-none"
-          onTouchStart={onSwipeStart}
-          onTouchEnd={onSwipeEnd}
+          onPointerDown={onZoneDown}
+          onPointerUp={onZoneEnd}
+          onPointerCancel={onZoneEnd}
+          onPointerLeave={onZoneEnd}
+          onContextMenu={(e) => e.preventDefault()}
         />
       )}
 
@@ -891,7 +920,7 @@ export default function PisteSynthetique() {
           <HeroImage src={uiImages.hero?.src} />
           <div className="relative z-10">
             <div className="mb-2 text-[10px] sm:text-sm tracking-[0.5em] text-cyan-300/80">BIENVENUE SUR</div>
-            <h1 className="text-5xl sm:text-7xl md:text-8xl font-black tracking-wider mb-4 leading-none" style={{ background: "linear-gradient(180deg, #fff 0%, #22f2ff 45%, #ff2bd6 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 0 22px #ff2bd6)" }}>CAVALIER<br />SYNTHWAVE</h1>
+            <h1 className="synth-title text-5xl sm:text-7xl md:text-8xl font-black tracking-wider mb-4 leading-none" style={{ background: "linear-gradient(180deg, #fff 0%, #22f2ff 45%, #ff2bd6 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 0 22px #ff2bd6)" }}>CAVALIER<br />SYNTHWAVE</h1>
             <p className="max-w-md text-xs sm:text-sm text-white/80 mb-5 leading-relaxed text-center">
               Course rythmique rétro-futuriste à <b className="text-fuchsia-300">120 BPM</b>.
               <br />
@@ -903,8 +932,9 @@ export default function PisteSynthetique() {
               </div>
             )}
             <div className="flex flex-col gap-1.5 items-center mb-6 text-[11px] sm:text-xs text-white/70">
-              <div>⌨️ Flèches <span className="text-cyan-300">◀ ▶</span> · <span className="text-fuchsia-300">H</span> = règles · <span className="text-fuchsia-300">P</span> = pause · <span className="text-fuchsia-300">M</span> = son</div>
-              <div>📱 Glisse <span className="text-cyan-300">(balayage ◀ ▶)</span> ou boutons en bas · <span className="text-fuchsia-300">Espace</span> = Surcharge</div>
+              <div className="keys-only">⌨️ Flèches <span className="text-cyan-300">◀ ▶</span> · <span className="text-fuchsia-300">H</span> = règles · <span className="text-fuchsia-300">P</span> = pause · <span className="text-fuchsia-300">M</span> = son</div>
+              <div className="keys-only">📱 Glisse <span className="text-cyan-300">(balayage ◀ ▶)</span> ou boutons en bas · <span className="text-fuchsia-300">Espace</span> = Surcharge</div>
+              <div className="touch-only text-center">📱 Touche à gauche ou à droite de l'écran, ou glisse le doigt · <span className="text-fuchsia-300">⚡</span> = Surcharge</div>
             </div>
             <button onClick={startGame} className="px-10 py-3.5 text-base sm:text-xl font-bold tracking-widest border-2 border-cyan-300 text-cyan-100 bg-cyan-500/10 hover:bg-cyan-400/30 transition-all rounded-sm" style={{ boxShadow: "0 0 30px rgba(34,242,255,0.5), inset 0 0 20px rgba(34,242,255,0.15)" }}>▶ DÉMARRER</button>
             <button onClick={() => setHelpOpen(true)} className="mt-3 px-6 py-2 text-xs sm:text-sm font-bold tracking-widest border border-white/30 text-white/80 bg-white/5 hover:bg-white/15 transition-all rounded-sm">RÈGLES ET CONTRÔLES</button>
@@ -930,15 +960,17 @@ export default function PisteSynthetique() {
                 <li><b className="text-emerald-300">Bouclier</b> 🛡️ : absorbe un choc.</li>
                 <li><b className="text-yellow-300">Turbo</b> ⚡ : ×2 score, vitesse augmentée.</li>
                 <li><b className="text-blue-300">Ralenti</b> ❄ : vitesse réduite.</li>
-                <li>Jauge <b className="text-cyan-300">Synchro</b> : se remplit via gemmes et esquives. Pleine = <b className="text-yellow-300">Surcharge</b> (Espace) qui traverse les barrières !</li>
+                <li>Jauge <b className="text-cyan-300">Synchro</b> : se remplit via gemmes et esquives. Pleine = <b className="text-yellow-300">Surcharge</b> qui traverse les barrières !</li>
                 <li>Les gemmes ratées font <b className="text-pink-400">perdre du combo</b>.</li>
               </ul>
               <h3 className="font-bold text-cyan-300 mt-4 mb-2 tracking-widest">CONTRÔLES</h3>
               <ul className="list-disc pl-4 space-y-1.5">
-                <li>⌨️ Flèches ◀ ▶ ou A/D : changer de voie</li>
-                <li>Espace : activer la Surcharge</li>
-                <li>P/Échap : pause · M : son · H : règles</li>
-                <li>📱 Glisse (balayage ◀ ▶) ou boutons ◀ ▶ en bas</li>
+                <li className="keys-only">⌨️ Flèches ◀ ▶ ou A/D : changer de voie</li>
+                <li className="keys-only">Espace : activer la Surcharge</li>
+                <li className="keys-only">P/Échap : pause · M : son · H : règles</li>
+                <li className="touch-only">📱 Touche à gauche ou à droite de l'écran, ou glisse le doigt</li>
+                <li className="touch-only">⚡ : activer la Surcharge quand la jauge est pleine</li>
+                <li className="touch-only">Boutons en haut à droite : pause, plein écran, son, règles</li>
               </ul>
             </div>
           </div>
@@ -1001,12 +1033,12 @@ export default function PisteSynthetique() {
 
       {/* Onboarding */}
       {gameState === "playing" && onboardStep < 4 && (
-        <div className="absolute inset-0 z-40 pointer-events-none flex items-end justify-center pb-44 sm:pb-52">
-          <div className="bg-black/80 border border-cyan-400/60 px-4 py-2 sm:px-6 sm:py-3 text-white font-mono text-xs sm:text-sm text-center animate-pulse" style={{ boxShadow: "0 0 20px rgba(34,242,255,0.4)" }}>
-            {onboardStep <= 0 && "Utilise ◀ ▶ pour te déplacer entre les 5 voies !"}
+        <div className="absolute inset-0 z-40 pointer-events-none flex items-end justify-center pb-20 sm:pb-24">
+          <div className="max-w-[92vw] bg-black/80 border border-cyan-400/60 px-4 py-2 sm:px-6 sm:py-3 text-white font-mono text-xs sm:text-sm text-center animate-pulse" style={{ boxShadow: "0 0 20px rgba(34,242,255,0.4)" }}>
+            {onboardStep <= 0 && (coarse ? "Touche à gauche ou à droite pour te déplacer entre les 5 voies !" : "Utilise ◀ ▶ pour te déplacer entre les 5 voies !")}
             {onboardStep === 1 && <><b className="text-cyan-300">Gemmes brillantes</b> : collecte-les pour le score et le combo !</>}
             {onboardStep === 2 && <><b className="text-fuchsia-300">Barrières magenta</b> : change de voie pour les éviter !</>}
-            {onboardStep === 3 && "Remplis la jauge Synchro → Espace = Surcharge !"}
+            {onboardStep === 3 && (coarse ? "Remplis la jauge Synchro puis touche ⚡ pour déclencher la Surcharge !" : "Remplis la jauge Synchro → Espace = Surcharge !")}
           </div>
         </div>
       )}
@@ -1015,7 +1047,11 @@ export default function PisteSynthetique() {
 }
 
 function ScreenPanel({ children }: { children: React.ReactNode }) {
-  return <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-6 text-center bg-black/45 backdrop-blur-sm">{children}</div>;
+  return (
+    <div className="synth-panel absolute inset-0 z-30 overflow-y-auto overflow-x-hidden bg-black/45 backdrop-blur-sm p-4 sm:p-6 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center">{children}</div>
+    </div>
+  );
 }
 function HeroImage({ src }: { src?: string }) {
   return <div className="absolute inset-0 z-0 opacity-25" style={{ backgroundImage: src ? `url(${src})` : "linear-gradient(180deg,#1a0840,#ff4e8a)", backgroundSize: "cover", backgroundPosition: "center", filter: "saturate(1.2) contrast(1.1)" }} />;
@@ -1023,17 +1059,19 @@ function HeroImage({ src }: { src?: string }) {
 function InfoModal({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
-      <div className="relative w-full max-w-2xl border border-cyan-300/50 bg-[#080016]/95 p-5 sm:p-7 text-left font-mono text-white shadow-[0_0_40px_rgba(34,242,255,0.25)]" onClick={(e) => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-3 top-3 h-9 w-9 border border-white/20 text-white/80 hover:bg-white/10 text-lg">×</button>
+      <div className="relative w-full max-w-2xl max-h-[88dvh] overflow-y-auto border border-cyan-300/50 bg-[#080016]/95 p-5 sm:p-7 text-left font-mono text-white shadow-[0_0_40px_rgba(34,242,255,0.25)]" onClick={(e) => e.stopPropagation()}>
+        <button onClick={onClose} className="absolute right-3 top-3 h-11 w-11 border border-white/20 text-white/80 hover:bg-white/10 text-lg" aria-label="Fermer les règles">×</button>
         <h3 className="mb-3 pr-10 text-2xl sm:text-3xl font-black tracking-widest text-cyan-200" style={{ textShadow: "0 0 16px #22f2ff" }}>RÈGLES ET CONTRÔLES</h3>
         <p className="mb-4 text-sm text-white/70">Objectif : atteindre <b className="text-yellow-300">{FINISH_METERS} m</b> sans crash. <b>5 voies</b> sur une piste qui serpente.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="border border-cyan-400/25 bg-cyan-400/5 p-4">
             <h4 className="mb-2 font-bold tracking-widest text-cyan-200">CONTRÔLES</h4>
-            <p className="text-sm text-white/75">Flèches ◀ ▶ ou A/D : changer de voie.</p>
-            <p className="mt-2 text-sm text-white/75">Mobile : glisse (balayage ◀ ▶) ou boutons ◀ ▶ en bas.</p>
-            <p className="mt-2 text-sm text-white/75">Espace : Surcharge (quand Synchro = 100%).</p>
-            <p className="mt-2 text-sm text-white/75">P ou Échap : pause. H : règles. M : son.</p>
+            <p className="mt-2 text-sm text-white/75 keys-only">Flèches ◀ ▶ ou A/D : changer de voie.</p>
+            <p className="mt-2 text-sm text-white/75 keys-only">Espace : Surcharge (quand Synchro = 100%).</p>
+            <p className="mt-2 text-sm text-white/75 keys-only">P ou Échap : pause. H : règles. M : son.</p>
+            <p className="mt-2 text-sm text-white/75 touch-only">Touche à gauche ou à droite de l'écran, ou glisse le doigt pour changer de voie.</p>
+            <p className="mt-2 text-sm text-white/75 touch-only">⚡ : Surcharge quand la jauge Synchro est pleine.</p>
+            <p className="mt-2 text-sm text-white/75 touch-only">Boutons en haut à droite : pause, plein écran, son et règles.</p>
           </div>
           <div className="border border-fuchsia-400/25 bg-fuchsia-400/5 p-4">
             <h4 className="mb-2 font-bold tracking-widest text-fuchsia-200">ENTITÉS</h4>
@@ -1054,13 +1092,13 @@ function AboutModal({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto border border-cyan-300/50 bg-[#080016]/95 p-5 sm:p-7 text-left font-mono text-white shadow-[0_0_40px_rgba(34,242,255,0.25)]" onClick={(e) => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-3 top-3 h-9 w-9 border border-white/20 text-white/80 hover:bg-white/10 text-lg">×</button>
+        <button onClick={onClose} className="absolute right-3 top-3 h-11 w-11 border border-white/20 text-white/80 hover:bg-white/10 text-lg" aria-label="Fermer">×</button>
         <h3 className="mb-4 pr-10 text-2xl sm:text-3xl font-black tracking-widest text-cyan-200" style={{ textShadow: "0 0 16px #22f2ff" }}>COMMENT CE JEU A ÉTÉ FAIT</h3>
         <div className="space-y-3 text-sm text-white/75 leading-relaxed">
           <p><b className="text-cyan-300">Stack :</b> React 19, TypeScript 5.9, Tailwind CSS 4, Vite 7, compilé en un seul fichier HTML, aucune dépendance chargée depuis l'extérieur.</p>
           <p><b className="text-cyan-300">Graphismes :</b> tout est dessiné en Canvas 2D à chaque image, avec une projection pseudo-3D (la piste et les voies sont projetées en profondeur puis courbées), aucun sprite ni image externe.</p>
           <p><b className="text-cyan-300">Musique &amp; sons :</b> synthétisés en direct avec l'API Web Audio, calés sur le tempo du jeu (120 BPM), aucun fichier audio chargé.</p>
-          <p><b className="text-cyan-300">Interactions :</b> flèches ou A/D pour changer de voie, glisser (balayage) ou boutons tactiles sur mobile, Espace pour activer la Surcharge une fois la Synchro à 100%.</p>
+          <p><b className="text-cyan-300">Interactions :</b> toucher à gauche ou à droite de l'écran, ou glisser le doigt sur mobile ; flèches ou A/D au clavier ; bouton ⚡ ou Espace pour la Surcharge une fois la Synchro à 100%.</p>
           <p><b className="text-cyan-300">Architecture :</b> une seule boucle de jeu Canvas met à jour la physique (position, courbe, défilement) et redessine chaque image, l'état vit dans des références pour rester rapide sans re-rendu React.</p>
           <p><b className="text-cyan-300">Algorithmes notables :</b> la courbe de la piste et le décalage des voies sont calculés par une fonction de projection en profondeur, pas une vraie 3D. Le générateur d'obstacles et de bonus utilise un générateur pseudo-aléatoire à graine fixe (mulberry32) réinitialisée à chaque départ : la disposition des barrières, gemmes et bonus est donc exactement la même à chaque partie, un vrai parcours à mémoriser plutôt qu'un tirage différent à chaque fois.</p>
         </div>
@@ -1073,24 +1111,4 @@ function Stat({ label, value, color }: { label: string; value: string; color: st
 }
 function PowerBar({ label, value, color }: { label: string; value: number; color: string }) {
   return <div className="flex items-center gap-2"><span className="text-[10px] tracking-widest font-bold" style={{ color, textShadow: `0 0 8px ${color}` }}>{label}</span><div className="w-28 sm:w-40 h-2 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full transition-[width] duration-100" style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%`, background: color, boxShadow: `0 0 10px ${color}` }} /></div></div>;
-}
-function HoldBtn({ label, onDown, onUp, tone }: { label: string; onDown: () => void; onUp: () => void; tone: "cyan" | "fuchsia" }) {
-  const color = tone === "cyan"
-    ? "border-cyan-400/60 bg-cyan-500/10 text-cyan-300 active:bg-cyan-400/40"
-    : "border-fuchsia-400/60 bg-fuchsia-500/10 text-fuchsia-300 active:bg-fuchsia-400/40";
-  const press = (e: React.PointerEvent) => { e.preventDefault(); (e.target as HTMLElement).setPointerCapture?.(e.pointerId); onDown(); };
-  const release = (e: React.PointerEvent) => { e.preventDefault(); onUp(); };
-  return (
-    <button
-      onPointerDown={press}
-      onPointerUp={release}
-      onPointerLeave={release}
-      onPointerCancel={release}
-      onContextMenu={(e) => e.preventDefault()}
-      className={`${color} w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border-2 backdrop-blur flex items-center justify-center transition-colors text-2xl sm:text-3xl touch-none`}
-      aria-label={`Voie ${label.trim()}`}
-    >
-      {label}
-    </button>
-  );
 }
