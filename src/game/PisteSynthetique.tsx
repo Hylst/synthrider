@@ -939,7 +939,7 @@ export default function PisteSynthetique() {
             <button onClick={startGame} className="px-10 py-3.5 text-base sm:text-xl font-bold tracking-widest border-2 border-cyan-300 text-cyan-100 bg-cyan-500/10 hover:bg-cyan-400/30 transition-all rounded-sm" style={{ boxShadow: "0 0 30px rgba(34,242,255,0.5), inset 0 0 20px rgba(34,242,255,0.15)" }}>▶ DÉMARRER</button>
             <button onClick={() => setHelpOpen(true)} className="mt-3 px-6 py-2 text-xs sm:text-sm font-bold tracking-widest border border-white/30 text-white/80 bg-white/5 hover:bg-white/15 transition-all rounded-sm">RÈGLES ET CONTRÔLES</button>
             <button onClick={() => setAboutOpen(true)} className="mt-2 px-6 py-2 text-xs sm:text-sm font-bold tracking-widest border border-white/10 text-white/50 bg-transparent hover:bg-white/10 hover:text-white/80 transition-all rounded-sm">ℹ️ COMMENT CE JEU A ÉTÉ FAIT</button>
-            <div className="mt-8 text-[10px] tracking-widest text-white/40">par Hylst, Geoffroy · avec l'aide d'une IA</div>
+            <div className="mt-8 text-center text-[10px] tracking-widest text-white/40">par Hylst, Geoffroy · avec l'aide d'une IA<span className="block">Graphismes générés par IA</span></div>
           </div>
         </ScreenPanel>
       )}
@@ -996,7 +996,7 @@ export default function PisteSynthetique() {
               </div>
             )}
             <button onClick={startGame} className="px-10 py-3.5 text-base sm:text-xl font-bold tracking-widest border-2 border-fuchsia-300 text-fuchsia-100 bg-fuchsia-500/10 hover:bg-fuchsia-400/30 transition-all rounded-sm" style={{ boxShadow: "0 0 30px rgba(255,43,214,0.5)" }}>↻ REJOUER</button>
-            <div className="mt-8 text-[10px] tracking-widest text-white/40">par Hylst, Geoffroy · avec l'aide d'une IA</div>
+            <div className="mt-8 text-center text-[10px] tracking-widest text-white/40">par Hylst, Geoffroy · avec l'aide d'une IA<span className="block">Graphismes générés par IA</span></div>
           </div>
         </ScreenPanel>
       )}
@@ -1022,7 +1022,7 @@ export default function PisteSynthetique() {
               <div className="mb-5 text-[13px] font-bold text-yellow-300 animate-pulse">NOUVEAU RECORD !</div>
             )}
             <button onClick={startGame} className="px-10 py-3.5 text-base sm:text-xl font-bold tracking-widest border-2 border-yellow-300 text-yellow-100 bg-yellow-500/10 hover:bg-yellow-400/30 transition-all rounded-sm" style={{ boxShadow: "0 0 30px rgba(255,228,58,0.5)" }}>↻ RELANCER</button>
-            <div className="mt-8 text-[10px] tracking-widest text-white/40">par Hylst, Geoffroy · avec l'aide d'une IA</div>
+            <div className="mt-8 text-center text-[10px] tracking-widest text-white/40">par Hylst, Geoffroy · avec l'aide d'une IA<span className="block">Graphismes générés par IA</span></div>
           </div>
         </ScreenPanel>
       )}
@@ -1096,7 +1096,7 @@ function AboutModal({ onClose }: { onClose: () => void }) {
         <h3 className="mb-4 pr-10 text-2xl sm:text-3xl font-black tracking-widest text-cyan-200" style={{ textShadow: "0 0 16px #22f2ff" }}>COMMENT CE JEU A ÉTÉ FAIT</h3>
         <div className="space-y-3 text-sm text-white/75 leading-relaxed">
           <p><b className="text-cyan-300">Stack :</b> React 19, TypeScript 5.9, Tailwind CSS 4, Vite 7, compilé en un seul fichier HTML, aucune dépendance chargée depuis l'extérieur.</p>
-          <p><b className="text-cyan-300">Graphismes :</b> tout est dessiné en Canvas 2D à chaque image, avec une projection pseudo-3D (la piste et les voies sont projetées en profondeur puis courbées), aucun sprite ni image externe.</p>
+          <p><b className="text-cyan-300">Graphismes générés par IA :</b> tout est dessiné en Canvas 2D à chaque image, avec une projection pseudo-3D (la piste et les voies sont projetées en profondeur puis courbées), aucun sprite ni image externe.</p>
           <p><b className="text-cyan-300">Musique &amp; sons :</b> synthétisés en direct avec l'API Web Audio, calés sur le tempo du jeu (120 BPM), aucun fichier audio chargé.</p>
           <p><b className="text-cyan-300">Interactions :</b> toucher à gauche ou à droite de l'écran, ou glisser le doigt sur mobile ; flèches ou A/D au clavier ; bouton ⚡ ou Espace pour la Surcharge une fois la Synchro à 100%.</p>
           <p><b className="text-cyan-300">Architecture :</b> une seule boucle de jeu Canvas met à jour la physique (position, courbe, défilement) et redessine chaque image, l'état vit dans des références pour rester rapide sans re-rendu React.</p>
